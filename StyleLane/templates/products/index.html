@@ -1,0 +1,245 @@
+{% extends "base.html" %}
+{% block title %}Products{% endblock %}
+{% block page_title %}Product Catalog{% endblock %}
+{% block page_subtitle %}Manage SKUs, pricing, thresholds, and multi-store availability{% endblock %}
+
+{% block content %}
+<div class="sl-card p-3 p-md-4 mb-4">
+    <div class="row g-3 align-items-center justify-content-between">
+        <div class="col-lg-8">
+            <form method="GET" action="{{ url_for('products.index') }}" class="row g-2">
+                <div class="col-sm-6">
+                    <div class="input-group">
+                        <span class="input-group-text bg-white"><i class="bi bi-search"></i></span>
+                        <input type="text" class="form-control" name="search" value="{{ search }}"
+                               placeholder="Search by product name, SKU, or ID...">
+                    </div>
+                </div>
+                <div class="col-sm-4">
+                    <select name="category" class="form-select">
+                        <option value="">All Categories</option>
+                        {% for cat in categories %}
+                        <option value="{{ cat }}" {% if selected_category == cat %}selected{% endif %}>{{ cat }}</option>
+                        {% endfor %}
+                    </select>
+                </div>
+                <div class="col-sm-2 d-flex gap-2">
+                    <button type="submit" class="btn btn-navy w-100">Filter</button>
+                </div>
+            </form>
+        </div>
+        <div class="col-lg-4 text-lg-end">
+            <button type="button" class="btn btn-primary" data-bs-toggle="modal" data-bs-target="#addProductModal">
+                <i class="bi bi-plus-lg me-1"></i> Add Product
+            </button>
+        </div>
+    </div>
+</div>
+
+<div class="sl-card overflow-hidden">
+    <div class="table-responsive">
+        <table class="table sl-table">
+            <thead>
+                <tr>
+                    <th>Product</th>
+                    <th>Product ID</th>
+                    <th>SKU</th>
+                    <th>Category</th>
+                    <th>Price</th>
+                    <th>Available Qty</th>
+                    <th>Min Stock</th>
+                    <th>Status</th>
+                    <th class="text-end">Actions</th>
+                </tr>
+            </thead>
+            <tbody>
+                {% for p in products %}
+                <tr>
+                    <td>
+                        <div class="d-flex align-items-center gap-3">
+                            {% if p.image_url %}
+                            <img src="{{ p.image_url }}" alt="{{ p.name }}" class="sl-product-thumb">
+                            {% else %}
+                            <div class="sl-product-thumb">{{ p.name[0]|upper }}</div>
+                            {% endif %}
+                            <div>
+                                <div class="fw-semibold text-dark">{{ p.name }}</div>
+                                <small class="text-muted">{{ p.description[:52] }}{% if p.description|length > 52 %}...{% endif %}</small>
+                            </div>
+                        </div>
+                    </td>
+                    <td><code>{{ p.product_id }}</code></td>
+                    <td><span class="fw-semibold">{{ p.sku }}</span></td>
+                    <td><span class="sl-badge sl-badge-navy">{{ p.category }}</span></td>
+                    <td class="fw-semibold">${{ "%.2f"|format(p.price) }}</td>
+                    <td>
+                        <span class="fw-bold">{{ p.total_quantity }}</span>
+                        <small class="text-muted d-block">
+                            {% for b in p.store_breakdown %}
+                                {{ b.store_code }}:{{ b.quantity }}{% if not loop.last %} · {% endif %}
+                            {% endfor %}
+                        </small>
+                    </td>
+                    <td>{{ p.min_stock_level }}</td>
+                    <td>
+                        {% if p.stock_status == 'out_of_stock' %}
+                        <span class="sl-badge sl-badge-danger">Out of Stock</span>
+                        {% elif p.stock_status == 'low_stock' %}
+                        <span class="sl-badge sl-badge-warning">Low Stock</span>
+                        {% else %}
+                        <span class="sl-badge sl-badge-success">In Stock</span>
+                        {% endif %}
+                    </td>
+                    <td class="text-end">
+                        <div class="d-inline-flex gap-1">
+                            <button type="button" class="btn btn-sm btn-outline-primary"
+                                    data-bs-toggle="modal" data-bs-target="#editProductModal"
+                                    data-id="{{ p.product_id }}"
+                                    data-name="{{ p.name }}"
+                                    data-sku="{{ p.sku }}"
+                                    data-category="{{ p.category }}"
+                                    data-price="{{ p.price }}"
+                                    data-min-stock="{{ p.min_stock_level }}"
+                                    data-description="{{ p.description }}">
+                                <i class="bi bi-pencil"></i>
+                            </button>
+                            {% if current_user and current_user.role == 'admin' %}
+                            <form action="{{ url_for('products.delete', product_id=p.product_id) }}" method="POST"
+                                  onsubmit="return confirm('Delete product {{ p.name }} and its inventory records?');">
+                                <button type="submit" class="btn btn-sm btn-outline-danger" title="Delete Product">
+                                    <i class="bi bi-trash"></i>
+                                </button>
+                            </form>
+                            {% endif %}
+                        </div>
+                    </td>
+                </tr>
+                {% else %}
+                <tr>
+                    <td colspan="9" class="text-center text-muted py-5">
+                        No products match your search criteria.
+                    </td>
+                </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+</div>
+
+<!-- Add Product Modal -->
+<div class="modal fade" id="addProductModal" tabindex="-1" aria-hidden="true">
+    <div class="modal-dialog modal-lg">
+        <form action="{{ url_for('products.create') }}" method="POST" enctype="multipart/form-data" class="modal-content needs-validation" novalidate>
+            <div class="modal-header">
+                <h5 class="modal-title fw-bold">Add New Product</h5>
+                <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+            </div>
+            <div class="modal-body">
+                <div class="row g-3">
+                    <div class="col-md-7">
+                        <label class="form-label small fw-semibold">Product Name *</label>
+                        <input type="text" name="name" class="form-control" placeholder="e.g. Tailored Linen Blazer" required>
+                    </div>
+                    <div class="col-md-5">
+                        <label class="form-label small fw-semibold">SKU *</label>
+                        <input type="text" name="sku" class="form-control" placeholder="e.g. SL-OUT-901" required>
+                    </div>
+                    <div class="col-md-4">
+                        <label class="form-label small fw-semibold">Category *</label>
+                        <select name="category" class="form-select" required>
+                            {% for cat in categories %}
+                            <option value="{{ cat }}">{{ cat }}</option>
+                            {% endfor %}
+                        </select>
+                    </div>
+                    <div class="col-md-4">
+                        <label class="form-label small fw-semibold">Price ($) *</label>
+                        <input type="number" step="0.01" min="0" name="price" class="form-control" required>
+                    </div>
+                    <div class="col-md-4">
+                        <label class="form-label small fw-semibold">Minimum Stock Level *</label>
+                        <input type="number" min="0" name="min_stock_level" value="10" class="form-control" required>
+                    </div>
+                    <div class="col-md-6">
+                        <label class="form-label small fw-semibold">Initial Store (Optional)</label>
+                        <select name="initial_store_id" class="form-select">
+                            <option value="">-- Select Store --</option>
+                            {% for s in stores %}
+                            <option value="{{ s.store_id }}">{{ s.name }} ({{ s.code }})</option>
+                            {% endfor %}
+                        </select>
+                    </div>
+                    <div class="col-md-6">
+                        <label class="form-label small fw-semibold">Initial Quantity</label>
+                        <input type="number" min="0" name="initial_quantity" value="0" class="form-control">
+                    </div>
+                    <div class="col-12">
+                        <label class="form-label small fw-semibold">Product Image (Optional — S3 / Local)</label>
+                        <input type="file" name="image" accept="image/*" class="form-control">
+                    </div>
+                    <div class="col-12">
+                        <label class="form-label small fw-semibold">Description</label>
+                        <textarea name="description" rows="2" class="form-control" placeholder="Material, sizing, or seasonal notes..."></textarea>
+                    </div>
+                </div>
+            </div>
+            <div class="modal-footer">
+                <button type="button" class="btn btn-light" data-bs-dismiss="modal">Cancel</button>
+                <button type="submit" class="btn btn-primary">Save Product</button>
+            </div>
+        </form>
+    </div>
+</div>
+
+<!-- Edit Product Modal -->
+<div class="modal fade" id="editProductModal" tabindex="-1" aria-hidden="true">
+    <div class="modal-dialog modal-lg">
+        <form id="editProductForm" method="POST" enctype="multipart/form-data" class="modal-content needs-validation" novalidate>
+            <div class="modal-header">
+                <h5 class="modal-title fw-bold">Edit Product</h5>
+                <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+            </div>
+            <div class="modal-body">
+                <div class="row g-3">
+                    <div class="col-md-7">
+                        <label class="form-label small fw-semibold">Product Name *</label>
+                        <input type="text" id="editProdName" name="name" class="form-control" required>
+                    </div>
+                    <div class="col-md-5">
+                        <label class="form-label small fw-semibold">SKU *</label>
+                        <input type="text" id="editProdSku" name="sku" class="form-control" required>
+                    </div>
+                    <div class="col-md-4">
+                        <label class="form-label small fw-semibold">Category *</label>
+                        <select id="editProdCategory" name="category" class="form-select" required>
+                            {% for cat in categories %}
+                            <option value="{{ cat }}">{{ cat }}</option>
+                            {% endfor %}
+                        </select>
+                    </div>
+                    <div class="col-md-4">
+                        <label class="form-label small fw-semibold">Price ($) *</label>
+                        <input type="number" step="0.01" min="0" id="editProdPrice" name="price" class="form-control" required>
+                    </div>
+                    <div class="col-md-4">
+                        <label class="form-label small fw-semibold">Minimum Stock Level *</label>
+                        <input type="number" min="0" id="editProdMinStock" name="min_stock_level" class="form-control" required>
+                    </div>
+                    <div class="col-12">
+                        <label class="form-label small fw-semibold">Replace Image (Optional)</label>
+                        <input type="file" name="image" accept="image/*" class="form-control">
+                    </div>
+                    <div class="col-12">
+                        <label class="form-label small fw-semibold">Description</label>
+                        <textarea id="editProdDesc" name="description" rows="2" class="form-control"></textarea>
+                    </div>
+                </div>
+            </div>
+            <div class="modal-footer">
+                <button type="button" class="btn btn-light" data-bs-dismiss="modal">Cancel</button>
+                <button type="submit" class="btn btn-primary">Update Product</button>
+            </div>
+        </form>
+    </div>
+</div>
+{% endblock %}

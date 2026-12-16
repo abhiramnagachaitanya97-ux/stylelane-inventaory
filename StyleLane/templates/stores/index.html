@@ -1,0 +1,284 @@
+{% extends "base.html" %}
+{% block title %}Stores & Transfers{% endblock %}
+{% block page_title %}Store Network & Stock Transfers{% endblock %}
+{% block page_subtitle %}Manage retail locations, inspect store-wise inventory, and transfer stock between branches{% endblock %}
+
+{% block content %}
+<div class="d-flex flex-wrap gap-2 justify-content-between align-items-center mb-4">
+    <div class="text-muted small">
+        Showing <strong>{{ stores|length }}</strong> retail store(s)
+    </div>
+    <div class="d-flex gap-2">
+        <button type="button" class="btn btn-navy" data-bs-toggle="modal" data-bs-target="#transferStockModal">
+            <i class="bi bi-arrow-left-right me-1"></i> Transfer Stock
+        </button>
+        {% if current_user and current_user.role == 'admin' %}
+        <button type="button" class="btn btn-primary" data-bs-toggle="modal" data-bs-target="#addStoreModal">
+            <i class="bi bi-plus-lg me-1"></i> Add Store
+        </button>
+        {% endif %}
+    </div>
+</div>
+
+<!-- Store Cards -->
+<div class="row g-3 mb-4">
+    {% for s in stores %}
+    <div class="col-md-6 col-xl-4">
+        <div class="sl-card sl-card-hover p-3 p-md-4 h-100 {% if selected_store and selected_store.store_id == s.store_id %}border-primary border-2{% endif %}">
+            <div class="d-flex justify-content-between align-items-start mb-2">
+                <div>
+                    <span class="sl-badge sl-badge-navy mb-1">{{ s.code }}</span>
+                    <h5 class="fw-bold mb-0">{{ s.name }}</h5>
+                    <small class="text-muted"><i class="bi bi-geo-alt me-1"></i>{{ s.location }}</small>
+                </div>
+                <span class="sl-badge {% if s.status == 'active' %}sl-badge-success{% else %}sl-badge-danger{% endif %}">
+                    {{ s.status|title }}
+                </span>
+            </div>
+
+            <div class="row g-2 my-3 py-2 border-top border-bottom text-center">
+                <div class="col-4">
+                    <div class="fw-bold fs-5">{{ s.total_units }}</div>
+                    <small class="text-muted">Units</small>
+                </div>
+                <div class="col-4">
+                    <div class="fw-bold fs-5">${{ "%.0f"|format(s.total_value) }}</div>
+                    <small class="text-muted">Value</small>
+                </div>
+                <div class="col-4">
+                    <div class="fw-bold fs-5 text-warning">{{ s.low_count + s.out_count }}</div>
+                    <small class="text-muted">Alerts</small>
+                </div>
+            </div>
+
+            <div class="small text-muted mb-3">
+                <div><i class="bi bi-person me-1"></i> Manager: <strong>{{ s.manager_name or 'Unassigned' }}</strong></div>
+                <div><i class="bi bi-envelope me-1"></i> {{ s.email or '—' }}</div>
+            </div>
+
+            <div class="d-flex gap-2">
+                <a href="{{ url_for('stores.index', store_id=s.store_id) }}" class="btn btn-sm btn-outline-primary flex-grow-1">
+                    <i class="bi bi-eye me-1"></i> View Inventory
+                </a>
+                {% if current_user and current_user.role == 'admin' %}
+                <button type="button" class="btn btn-sm btn-outline-secondary"
+                        data-bs-toggle="modal" data-bs-target="#editStoreModal"
+                        data-id="{{ s.store_id }}"
+                        data-name="{{ s.name }}"
+                        data-code="{{ s.code }}"
+                        data-location="{{ s.location }}"
+                        data-manager="{{ s.manager_name }}"
+                        data-phone="{{ s.phone }}"
+                        data-email="{{ s.email }}"
+                        data-status="{{ s.status }}">
+                    <i class="bi bi-pencil"></i>
+                </button>
+                {% endif %}
+            </div>
+        </div>
+    </div>
+    {% endfor %}
+</div>
+
+<!-- Store-Wise Inventory Panel -->
+{% if selected_store %}
+<div class="sl-card overflow-hidden">
+    <div class="p-3 p-md-4 border-bottom d-flex flex-wrap justify-content-between align-items-center gap-2">
+        <div>
+            <h5 class="fw-bold mb-0">Store-Wise Inventory: {{ selected_store.name }} ({{ selected_store.code }})</h5>
+            <small class="text-muted">{{ selected_store.location }}</small>
+        </div>
+        <a href="{{ url_for('inventory.index', store_id=selected_store.store_id) }}" class="btn btn-sm btn-outline-primary">
+            Manage in Inventory View
+        </a>
+    </div>
+    <div class="table-responsive">
+        <table class="table sl-table">
+            <thead>
+                <tr>
+                    <th>Product</th>
+                    <th>SKU</th>
+                    <th>Category</th>
+                    <th>Price</th>
+                    <th>Store Quantity</th>
+                    <th>Min Level</th>
+                    <th>Status</th>
+                </tr>
+            </thead>
+            <tbody>
+                {% for item in store_inventory %}
+                <tr>
+                    <td class="fw-semibold">{{ item.product_name }}</td>
+                    <td><code>{{ item.sku }}</code></td>
+                    <td>{{ item.category }}</td>
+                    <td>${{ "%.2f"|format(item.price) }}</td>
+                    <td class="fw-bold">{{ item.quantity }}</td>
+                    <td class="text-muted">{{ item.min_stock_level }}</td>
+                    <td>
+                        {% if item.stock_status == 'out_of_stock' %}
+                        <span class="sl-badge sl-badge-danger">Out of Stock</span>
+                        {% elif item.stock_status == 'low_stock' %}
+                        <span class="sl-badge sl-badge-warning">Low Stock</span>
+                        {% else %}
+                        <span class="sl-badge sl-badge-success">In Stock</span>
+                        {% endif %}
+                    </td>
+                </tr>
+                {% else %}
+                <tr>
+                    <td colspan="7" class="text-center text-muted py-4">No products found in catalog.</td>
+                </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+</div>
+{% endif %}
+
+<!-- Transfer Stock Modal -->
+<div class="modal fade" id="transferStockModal" tabindex="-1" aria-hidden="true">
+    <div class="modal-dialog">
+        <form action="{{ url_for('stores.transfer') }}" method="POST" class="modal-content needs-validation" novalidate>
+            <div class="modal-header">
+                <h5 class="modal-title fw-bold">Transfer Stock Between Stores</h5>
+                <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+            </div>
+            <div class="modal-body">
+                <div class="mb-3">
+                    <label class="form-label small fw-semibold">From Store (Source) *</label>
+                    <select name="from_store_id" class="form-select" required>
+                        {% for s in stores %}
+                        <option value="{{ s.store_id }}">{{ s.name }} ({{ s.code }})</option>
+                        {% endfor %}
+                    </select>
+                </div>
+                <div class="mb-3">
+                    <label class="form-label small fw-semibold">To Store (Destination) *</label>
+                    <select name="to_store_id" class="form-select" required>
+                        {% for s in stores %}
+                        <option value="{{ s.store_id }}" {% if loop.index == 2 %}selected{% endif %}>{{ s.name }} ({{ s.code }})</option>
+                        {% endfor %}
+                    </select>
+                </div>
+                <div class="mb-3">
+                    <label class="form-label small fw-semibold">Product *</label>
+                    <select name="product_id" class="form-select" required>
+                        {% for p in products %}
+                        <option value="{{ p.product_id }}">{{ p.name }} ({{ p.sku }})</option>
+                        {% endfor %}
+                    </select>
+                </div>
+                <div class="mb-3">
+                    <label class="form-label small fw-semibold">Quantity to Transfer *</label>
+                    <input type="number" min="1" name="quantity" class="form-control" required>
+                </div>
+                <div class="mb-2">
+                    <label class="form-label small fw-semibold">Transfer Reason</label>
+                    <input type="text" name="reason" class="form-control" placeholder="e.g. Store rebalancing for weekend demand">
+                </div>
+            </div>
+            <div class="modal-footer">
+                <button type="button" class="btn btn-light" data-bs-dismiss="modal">Cancel</button>
+                <button type="submit" class="btn btn-primary">Execute Transfer</button>
+            </div>
+        </form>
+    </div>
+</div>
+
+{% if current_user and current_user.role == 'admin' %}
+<!-- Add Store Modal -->
+<div class="modal fade" id="addStoreModal" tabindex="-1" aria-hidden="true">
+    <div class="modal-dialog">
+        <form action="{{ url_for('stores.create') }}" method="POST" class="modal-content needs-validation" novalidate>
+            <div class="modal-header">
+                <h5 class="modal-title fw-bold">Add New Store</h5>
+                <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+            </div>
+            <div class="modal-body">
+                <div class="row g-3">
+                    <div class="col-8">
+                        <label class="form-label small fw-semibold">Store Name *</label>
+                        <input type="text" name="name" class="form-control" placeholder="e.g. StyleLane Miami Design" required>
+                    </div>
+                    <div class="col-4">
+                        <label class="form-label small fw-semibold">Code *</label>
+                        <input type="text" name="code" class="form-control" placeholder="MIA-04" required>
+                    </div>
+                    <div class="col-12">
+                        <label class="form-label small fw-semibold">Location *</label>
+                        <input type="text" name="location" class="form-control" placeholder="Miami Design District, FL" required>
+                    </div>
+                    <div class="col-6">
+                        <label class="form-label small fw-semibold">Manager Name</label>
+                        <input type="text" name="manager_name" class="form-control">
+                    </div>
+                    <div class="col-6">
+                        <label class="form-label small fw-semibold">Phone</label>
+                        <input type="text" name="phone" class="form-control">
+                    </div>
+                    <div class="col-12">
+                        <label class="form-label small fw-semibold">Store Email</label>
+                        <input type="email" name="email" class="form-control">
+                    </div>
+                </div>
+            </div>
+            <div class="modal-footer">
+                <button type="button" class="btn btn-light" data-bs-dismiss="modal">Cancel</button>
+                <button type="submit" class="btn btn-primary">Create Store</button>
+            </div>
+        </form>
+    </div>
+</div>
+
+<!-- Edit Store Modal -->
+<div class="modal fade" id="editStoreModal" tabindex="-1" aria-hidden="true">
+    <div class="modal-dialog">
+        <form id="editStoreForm" method="POST" class="modal-content needs-validation" novalidate>
+            <div class="modal-header">
+                <h5 class="modal-title fw-bold">Edit Store Details</h5>
+                <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+            </div>
+            <div class="modal-body">
+                <div class="row g-3">
+                    <div class="col-8">
+                        <label class="form-label small fw-semibold">Store Name *</label>
+                        <input type="text" id="editStoreName" name="name" class="form-control" required>
+                    </div>
+                    <div class="col-4">
+                        <label class="form-label small fw-semibold">Code *</label>
+                        <input type="text" id="editStoreCode" name="code" class="form-control" required>
+                    </div>
+                    <div class="col-12">
+                        <label class="form-label small fw-semibold">Location *</label>
+                        <input type="text" id="editStoreLocation" name="location" class="form-control" required>
+                    </div>
+                    <div class="col-6">
+                        <label class="form-label small fw-semibold">Manager Name</label>
+                        <input type="text" id="editStoreManager" name="manager_name" class="form-control">
+                    </div>
+                    <div class="col-6">
+                        <label class="form-label small fw-semibold">Phone</label>
+                        <input type="text" id="editStorePhone" name="phone" class="form-control">
+                    </div>
+                    <div class="col-8">
+                        <label class="form-label small fw-semibold">Store Email</label>
+                        <input type="email" id="editStoreEmail" name="email" class="form-control">
+                    </div>
+                    <div class="col-4">
+                        <label class="form-label small fw-semibold">Status</label>
+                        <select id="editStoreStatus" name="status" class="form-select">
+                            <option value="active">Active</option>
+                            <option value="inactive">Inactive</option>
+                        </select>
+                    </div>
+                </div>
+            </div>
+            <div class="modal-footer">
+                <button type="button" class="btn btn-light" data-bs-dismiss="modal">Cancel</button>
+                <button type="submit" class="btn btn-primary">Save Changes</button>
+            </div>
+        </form>
+    </div>
+</div>
+{% endif %}
+{% endblock %}

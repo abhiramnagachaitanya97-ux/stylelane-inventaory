@@ -1,0 +1,18 @@
+{% extends "base.html" %}
+{% block title %}Access Restricted{% endblock %}
+{% block page_title %}403 — Access Restricted{% endblock %}
+
+{% block content %}
+<div class="sl-card p-5 text-center mx-auto" style="max-width: 540px;">
+    <div class="sl-kpi-icon bg-danger bg-opacity-10 text-danger mx-auto mb-3" style="width:64px;height:64px;font-size:1.75rem;">
+        <i class="bi bi-shield-exclamation"></i>
+    </div>
+    <h3 class="fw-bold mb-2">Admin Permissions Required</h3>
+    <p class="text-muted mb-4">
+        Your current role does not have permission to perform this action or view this administrative page.
+    </p>
+    <a href="{{ url_for('dashboard.index') }}" class="btn btn-primary">
+        <i class="bi bi-arrow-left me-1"></i> Return to Dashboard
+    </a>
+</div>
+{% endblock %}

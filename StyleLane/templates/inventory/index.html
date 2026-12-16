@@ -1,0 +1,242 @@
+{% extends "base.html" %}
+{% block title %}Inventory{% endblock %}
+{% block page_title %}Inventory & Stock Movements{% endblock %}
+{% block page_subtitle %}Track store-level stock, identify low/out-of-stock SKUs, and audit stock movements{% endblock %}
+
+{% block content %}
+<!-- Filters & Quick Action -->
+<div class="sl-card p-3 p-md-4 mb-4">
+    <div class="row g-3 align-items-center justify-content-between">
+        <div class="col-lg-9">
+            <form method="GET" action="{{ url_for('inventory.index') }}" class="row g-2">
+                <div class="col-sm-4">
+                    <select name="store_id" class="form-select">
+                        <option value="">All Stores</option>
+                        {% for s in stores %}
+                        <option value="{{ s.store_id }}" {% if selected_store_id == s.store_id %}selected{% endif %}>
+                            {{ s.name }} ({{ s.code }})
+                        </option>
+                        {% endfor %}
+                    </select>
+                </div>
+                <div class="col-sm-3">
+                    <select name="status" class="form-select">
+                        <option value="">All Stock Statuses</option>
+                        <option value="in_stock" {% if selected_status == 'in_stock' %}selected{% endif %}>In Stock</option>
+                        <option value="low_stock" {% if selected_status == 'low_stock' %}selected{% endif %}>
+                            Low Stock ({{ low_stock_count }})
+                        </option>
+                        <option value="out_of_stock" {% if selected_status == 'out_of_stock' %}selected{% endif %}>
+                            Out of Stock ({{ out_of_stock_count }})
+                        </option>
+                    </select>
+                </div>
+                <div class="col-sm-3">
+                    <input type="text" name="search" class="form-control" value="{{ search }}" placeholder="Search SKU or product...">
+                </div>
+                <div class="col-sm-2">
+                    <button type="submit" class="btn btn-navy w-100">Apply</button>
+                </div>
+            </form>
+        </div>
+        <div class="col-lg-3 text-lg-end">
+            <button type="button" class="btn btn-primary" data-bs-toggle="modal" data-bs-target="#adjustStockModal">
+                <i class="bi bi-sliders me-1"></i> Update Stock
+            </button>
+        </div>
+    </div>
+</div>
+
+<!-- Store-by-Product Inventory Table -->
+<div class="sl-card overflow-hidden mb-4">
+    <div class="p-3 p-md-4 border-bottom d-flex justify-content-between align-items-center">
+        <h5 class="fw-bold mb-0">Store Inventory Matrix</h5>
+        <div class="d-flex gap-2">
+            <a href="{{ url_for('inventory.index', status='low_stock') }}" class="sl-badge sl-badge-warning text-decoration-none">
+                Low Stock: {{ low_stock_count }}
+            </a>
+            <a href="{{ url_for('inventory.index', status='out_of_stock') }}" class="sl-badge sl-badge-danger text-decoration-none">
+                Out of Stock: {{ out_of_stock_count }}
+            </a>
+        </div>
+    </div>
+    <div class="table-responsive">
+        <table class="table sl-table">
+            <thead>
+                <tr>
+                    <th>Store</th>
+                    <th>Product</th>
+                    <th>SKU</th>
+                    <th>Category</th>
+                    <th>Quantity</th>
+                    <th>Min Level</th>
+                    <th>Value</th>
+                    <th>Status</th>
+                    <th class="text-end">Action</th>
+                </tr>
+            </thead>
+            <tbody>
+                {% for row in inventory_rows %}
+                <tr>
+                    <td>
+                        <span class="sl-badge sl-badge-navy">{{ row.store_code }}</span>
+                        <div class="small text-muted">{{ row.store_name }}</div>
+                    </td>
+                    <td class="fw-semibold">{{ row.product_name }}</td>
+                    <td><code>{{ row.sku }}</code></td>
+                    <td>{{ row.category }}</td>
+                    <td class="fw-bold fs-6">{{ row.quantity }}</td>
+                    <td class="text-muted">{{ row.min_stock_level }}</td>
+                    <td>${{ "%.2f"|format(row.stock_value) }}</td>
+                    <td>
+                        {% if row.stock_status == 'out_of_stock' %}
+                        <span class="sl-badge sl-badge-danger">Out of Stock</span>
+                        {% elif row.stock_status == 'low_stock' %}
+                        <span class="sl-badge sl-badge-warning">Low Stock</span>
+                        {% else %}
+                        <span class="sl-badge sl-badge-success">In Stock</span>
+                        {% endif %}
+                    </td>
+                    <td class="text-end">
+                        <button type="button" class="btn btn-sm btn-outline-primary"
+                                data-bs-toggle="modal" data-bs-target="#adjustStockModal"
+                                data-store-id="{{ row.store_id }}"
+                                data-store-name="{{ row.store_name }}"
+                                data-product-id="{{ row.product_id }}"
+                                data-product-name="{{ row.product_name }}"
+                                data-quantity="{{ row.quantity }}">
+                            <i class="bi bi-pencil-square me-1"></i> Adjust
+                        </button>
+                    </td>
+                </tr>
+                {% else %}
+                <tr>
+                    <td colspan="9" class="text-center text-muted py-5">No inventory records match this filter.</td>
+                </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+</div>
+
+<!-- Stock Movements Log -->
+<div class="sl-card overflow-hidden">
+    <div class="p-3 p-md-4 border-bottom">
+        <h5 class="fw-bold mb-0">Stock Movement Audit Log</h5>
+        <small class="text-muted">Every restock, sale, transfer, and shipment delivery is automatically tracked</small>
+    </div>
+    <div class="table-responsive">
+        <table class="table sl-table">
+            <thead>
+                <tr>
+                    <th>Timestamp</th>
+                    <th>Store</th>
+                    <th>Product</th>
+                    <th>Movement</th>
+                    <th>Change</th>
+                    <th>Before → After</th>
+                    <th>Reason</th>
+                    <th>User</th>
+                </tr>
+            </thead>
+            <tbody>
+                {% for m in movements %}
+                <tr>
+                    <td><small class="text-muted">{{ m.created_at[:19].replace('T', ' ') }}</small></td>
+                    <td>
+                        <span class="sl-badge sl-badge-navy">{{ m.store_code or m.store_name }}</span>
+                        {% if m.target_store_code %}
+                        <small class="text-muted">↔ {{ m.target_store_code }}</small>
+                        {% endif %}
+                    </td>
+                    <td>
+                        <div class="fw-semibold">{{ m.product_name }}</div>
+                        <small class="text-muted">{{ m.sku }}</small>
+                    </td>
+                    <td class="text-capitalize">{{ m.movement_type.replace('_', ' ') }}</td>
+                    <td>
+                        {% if m.quantity_change > 0 %}
+                        <span class="text-success fw-bold">+{{ m.quantity_change }}</span>
+                        {% elif m.quantity_change < 0 %}
+                        <span class="text-danger fw-bold">{{ m.quantity_change }}</span>
+                        {% else %}
+                        <span class="text-muted">0</span>
+                        {% endif %}
+                    </td>
+                    <td>{{ m.previous_quantity }} → <strong>{{ m.new_quantity }}</strong></td>
+                    <td><small>{{ m.reason }}</small></td>
+                    <td><small class="text-muted">{{ m.performed_by }}</small></td>
+                </tr>
+                {% else %}
+                <tr>
+                    <td colspan="8" class="text-center text-muted py-4">No stock movements logged yet.</td>
+                </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+</div>
+
+<!-- Adjust Stock Modal -->
+<div class="modal fade" id="adjustStockModal" tabindex="-1" aria-hidden="true">
+    <div class="modal-dialog">
+        <form action="{{ url_for('inventory.adjust') }}" method="POST" class="modal-content needs-validation" novalidate>
+            <div class="modal-header">
+                <div>
+                    <h5 class="modal-title fw-bold">Update Store Stock</h5>
+                    <small id="adjContextLabel" class="text-muted">Select store, product, and quantity</small>
+                </div>
+                <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+            </div>
+            <div class="modal-body">
+                <div class="mb-3">
+                    <label class="form-label small fw-semibold">Store *</label>
+                    <select id="adjStoreId" name="store_id" class="form-select" required>
+                        {% for s in stores %}
+                        <option value="{{ s.store_id }}">{{ s.name }} ({{ s.code }})</option>
+                        {% endfor %}
+                    </select>
+                </div>
+                <div class="mb-3">
+                    <label class="form-label small fw-semibold">Product *</label>
+                    <select id="adjProductId" name="product_id" class="form-select" required>
+                        {% for p in products %}
+                        <option value="{{ p.product_id }}">{{ p.name }} ({{ p.sku }})</option>
+                        {% endfor %}
+                    </select>
+                </div>
+                <div class="row g-2 mb-3">
+                    <div class="col-6">
+                        <label class="form-label small fw-semibold">Update Mode</label>
+                        <select name="mode" class="form-select">
+                            <option value="set">Set Exact Quantity</option>
+                            <option value="add">Add Units (+)</option>
+                            <option value="subtract">Subtract Units (-)</option>
+                        </select>
+                    </div>
+                    <div class="col-6">
+                        <label class="form-label small fw-semibold">Quantity *</label>
+                        <input type="number" min="0" id="adjQuantity" name="quantity" class="form-control" required>
+                    </div>
+                </div>
+                <div class="mb-3">
+                    <label class="form-label small fw-semibold">Movement Type</label>
+                    <select name="movement_type" class="form-select">
+                        <option value="adjustment">Manual Audit / Adjustment</option>
+                        <option value="restock">Restock</option>
+                        <option value="sale">Store Sale</option>
+                    </select>
+                </div>
+                <div class="mb-2">
+                    <label class="form-label small fw-semibold">Reason / Notes</label>
+                    <input type="text" name="reason" class="form-control" placeholder="e.g. Cycle count, POS sales sync, damaged stock">
+                </div>
+            </div>
+            <div class="modal-footer">
+                <button type="button" class="btn btn-light" data-bs-dismiss="modal">Cancel</button>
+                <button type="submit" class="btn btn-primary">Save Stock Update</button>
+            </div>
+        </form>
+    </div>
+</div>
+{% endblock %}

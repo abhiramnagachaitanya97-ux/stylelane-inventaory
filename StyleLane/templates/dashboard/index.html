@@ -1,0 +1,314 @@
+{% extends "base.html" %}
+{% block title %}Dashboard{% endblock %}
+{% block page_title %}Operations Dashboard{% endblock %}
+{% block page_subtitle %}Live inventory analytics, alerts, and multi-store performance{% endblock %}
+
+{% block content %}
+<!-- Primary KPI Cards -->
+<div class="row g-3 mb-4">
+    <div class="col-12 col-sm-6 col-xl">
+        <div class="sl-card sl-card-hover sl-kpi-card h-100">
+            <div class="d-flex justify-content-between align-items-start">
+                <div>
+                    <div class="sl-kpi-label mb-1">Total Products</div>
+                    <div class="sl-kpi-value">{{ summary.total_products }}</div>
+                    <small class="text-muted">Active SKUs in catalog</small>
+                </div>
+                <div class="sl-kpi-icon bg-primary bg-opacity-10 text-primary">
+                    <i class="bi bi-bag-check-fill"></i>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <div class="col-12 col-sm-6 col-xl">
+        <div class="sl-card sl-card-hover sl-kpi-card h-100">
+            <div class="d-flex justify-content-between align-items-start">
+                <div>
+                    <div class="sl-kpi-label mb-1">Total Inventory</div>
+                    <div class="sl-kpi-value">{{ summary.total_inventory }}</div>
+                    <small class="text-success fw-medium">${{ "%.2f"|format(summary.total_value) }} retail value</small>
+                </div>
+                <div class="sl-kpi-icon bg-info bg-opacity-10 text-info">
+                    <i class="bi bi-boxes"></i>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <div class="col-12 col-sm-6 col-xl">
+        <a href="{{ url_for('inventory.index', status='low_stock') }}" class="text-decoration-none">
+            <div class="sl-card sl-card-hover sl-kpi-card h-100">
+                <div class="d-flex justify-content-between align-items-start">
+                    <div>
+                        <div class="sl-kpi-label mb-1">Low Stock Items</div>
+                        <div class="sl-kpi-value text-warning">{{ summary.low_stock_count }}</div>
+                        <small class="text-muted">At or below min level</small>
+                    </div>
+                    <div class="sl-kpi-icon bg-warning bg-opacity-10 text-warning">
+                        <i class="bi bi-exclamation-triangle-fill"></i>
+                    </div>
+                </div>
+            </div>
+        </a>
+    </div>
+
+    <div class="col-12 col-sm-6 col-xl">
+        <a href="{{ url_for('inventory.index', status='out_of_stock') }}" class="text-decoration-none">
+            <div class="sl-card sl-card-hover sl-kpi-card h-100">
+                <div class="d-flex justify-content-between align-items-start">
+                    <div>
+                        <div class="sl-kpi-label mb-1">Out of Stock</div>
+                        <div class="sl-kpi-value text-danger">{{ summary.out_of_stock_count }}</div>
+                        <small class="text-muted">Immediate restock needed</small>
+                    </div>
+                    <div class="sl-kpi-icon bg-danger bg-opacity-10 text-danger">
+                        <i class="bi bi-x-octagon-fill"></i>
+                    </div>
+                </div>
+            </div>
+        </a>
+    </div>
+
+    <div class="col-12 col-sm-6 col-xl">
+        <a href="{{ url_for('stores.index') }}" class="text-decoration-none">
+            <div class="sl-card sl-card-hover sl-kpi-card h-100">
+                <div class="d-flex justify-content-between align-items-start">
+                    <div>
+                        <div class="sl-kpi-label mb-1">Total Stores</div>
+                        <div class="sl-kpi-value">{{ summary.total_stores }}</div>
+                        <small class="text-muted">{{ summary.pending_shipments_count }} active shipments</small>
+                    </div>
+                    <div class="sl-kpi-icon bg-dark bg-opacity-10 text-dark">
+                        <i class="bi bi-shop-window"></i>
+                    </div>
+                </div>
+            </div>
+        </a>
+    </div>
+</div>
+
+<!-- Interactive Charts Row -->
+<div class="row g-3 mb-4">
+    <div class="col-lg-5">
+        <div class="sl-card p-3 p-md-4 h-100">
+            <div class="d-flex justify-content-between align-items-center mb-3">
+                <div>
+                    <h5 class="fw-bold mb-0">Inventory by Category</h5>
+                    <small class="text-muted">Total units stocked per apparel category</small>
+                </div>
+                <span class="sl-badge sl-badge-info">Live</span>
+            </div>
+            <div style="height: 260px;">
+                <canvas id="categoryChart"></canvas>
+            </div>
+        </div>
+    </div>
+
+    <div class="col-lg-4">
+        <div class="sl-card p-3 p-md-4 h-100">
+            <div class="d-flex justify-content-between align-items-center mb-3">
+                <div>
+                    <h5 class="fw-bold mb-0">Store Stock Distribution</h5>
+                    <small class="text-muted">Units across retail locations</small>
+                </div>
+            </div>
+            <div style="height: 260px;">
+                <canvas id="storeChart"></canvas>
+            </div>
+        </div>
+    </div>
+
+    <div class="col-lg-3">
+        <div class="sl-card p-3 p-md-4 h-100">
+            <div class="mb-3">
+                <h5 class="fw-bold mb-0">Stock Health</h5>
+                <small class="text-muted">Catalog availability ratio</small>
+            </div>
+            <div style="height: 260px;">
+                <canvas id="healthChart"></canvas>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- Urgent Alerts & Recent Activities -->
+<div class="row g-3">
+    <div class="col-lg-5">
+        <div class="sl-card h-100 overflow-hidden">
+            <div class="p-3 p-md-4 border-bottom d-flex justify-content-between align-items-center">
+                <div>
+                    <h5 class="fw-bold mb-0">Low & Out of Stock Alerts</h5>
+                    <small class="text-muted">Products needing replenishment</small>
+                </div>
+                <a href="{{ url_for('shipments.index') }}" class="btn btn-sm btn-outline-primary">Order Stock</a>
+            </div>
+            <div class="table-responsive">
+                <table class="table sl-table">
+                    <thead>
+                        <tr>
+                            <th>Product</th>
+                            <th>Qty</th>
+                            <th>Min</th>
+                            <th>Status</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        {% for item in summary.urgent_items %}
+                        <tr>
+                            <td>
+                                <div class="fw-semibold">{{ item.name }}</div>
+                                <small class="text-muted">{{ item.sku }}</small>
+                            </td>
+                            <td class="fw-bold">{{ item.total_quantity }}</td>
+                            <td class="text-muted">{{ item.min_stock_level }}</td>
+                            <td>
+                                {% if item.stock_status == 'out_of_stock' %}
+                                <span class="sl-badge sl-badge-danger"><i class="bi bi-dot"></i> Out of Stock</span>
+                                {% else %}
+                                <span class="sl-badge sl-badge-warning"><i class="bi bi-dot"></i> Low Stock</span>
+                                {% endif %}
+                            </td>
+                        </tr>
+                        {% else %}
+                        <tr>
+                            <td colspan="4" class="text-center text-muted py-4">
+                                <i class="bi bi-check-circle text-success fs-4 d-block mb-1"></i>
+                                All products are above minimum stock levels.
+                            </td>
+                        </tr>
+                        {% endfor %}
+                    </tbody>
+                </table>
+            </div>
+        </div>
+    </div>
+
+    <div class="col-lg-7">
+        <div class="sl-card h-100 overflow-hidden">
+            <div class="p-3 p-md-4 border-bottom d-flex justify-content-between align-items-center">
+                <div>
+                    <h5 class="fw-bold mb-0">Recent Activities</h5>
+                    <small class="text-muted">Latest inventory adjustments, transfers, and deliveries</small>
+                </div>
+                <a href="{{ url_for('inventory.index') }}" class="btn btn-sm btn-outline-secondary">View All</a>
+            </div>
+            <div class="table-responsive">
+                <table class="table sl-table">
+                    <thead>
+                        <tr>
+                            <th>Product</th>
+                            <th>Store</th>
+                            <th>Type</th>
+                            <th>Change</th>
+                            <th>By</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        {% for act in summary.recent_activities %}
+                        <tr>
+                            <td>
+                                <div class="fw-semibold">{{ act.product_name }}</div>
+                                <small class="text-muted">{{ act.reason }}</small>
+                            </td>
+                            <td><span class="sl-badge sl-badge-navy">{{ act.store_code or act.store_name }}</span></td>
+                            <td class="text-capitalize">{{ act.movement_type.replace('_', ' ') }}</td>
+                            <td>
+                                {% if act.quantity_change > 0 %}
+                                <span class="text-success fw-bold">+{{ act.quantity_change }}</span>
+                                {% elif act.quantity_change < 0 %}
+                                <span class="text-danger fw-bold">{{ act.quantity_change }}</span>
+                                {% else %}
+                                <span class="text-muted">0</span>
+                                {% endif %}
+                            </td>
+                            <td><small class="text-muted">{{ act.performed_by }}</small></td>
+                        </tr>
+                        {% else %}
+                        <tr>
+                            <td colspan="5" class="text-center text-muted py-4">No recent stock activities recorded.</td>
+                        </tr>
+                        {% endfor %}
+                    </tbody>
+                </table>
+            </div>
+        </div>
+    </div>
+</div>
+{% endblock %}
+
+{% block extra_js %}
+<script>
+document.addEventListener("DOMContentLoaded", () => {
+    const categoryData = {{ summary.category_chart|tojson }};
+    const storeData = {{ summary.store_chart|tojson }};
+    const healthData = {{ summary.stock_health_chart|tojson }};
+
+    new Chart(document.getElementById("categoryChart"), {
+        type: "bar",
+        data: {
+            labels: categoryData.labels,
+            datasets: [{
+                label: "Units",
+                data: categoryData.values,
+                backgroundColor: "#2563eb",
+                borderRadius: 8,
+                maxBarThickness: 38
+            }]
+        },
+        options: {
+            responsive: true,
+            maintainAspectRatio: false,
+            plugins: { legend: { display: false } },
+            scales: {
+                y: { beginAtZero: true, grid: { color: "#f1f5f9" } },
+                x: { grid: { display: false } }
+            }
+        }
+    });
+
+    new Chart(document.getElementById("storeChart"), {
+        type: "bar",
+        data: {
+            labels: storeData.labels,
+            datasets: [{
+                label: "Store Units",
+                data: storeData.values,
+                backgroundColor: ["#0b1528", "#2563eb", "#3b82f6", "#60a5fa"],
+                borderRadius: 8,
+                maxBarThickness: 42
+            }]
+        },
+        options: {
+            responsive: true,
+            maintainAspectRatio: false,
+            plugins: { legend: { display: false } },
+            scales: {
+                y: { beginAtZero: true, grid: { color: "#f1f5f9" } },
+                x: { grid: { display: false } }
+            }
+        }
+    });
+
+    new Chart(document.getElementById("healthChart"), {
+        type: "doughnut",
+        data: {
+            labels: healthData.labels,
+            datasets: [{
+                data: healthData.values,
+                backgroundColor: ["#10b981", "#f59e0b", "#ef4444"],
+                borderWidth: 0
+            }]
+        },
+        options: {
+            responsive: true,
+            maintainAspectRatio: false,
+            cutout: "66%",
+            plugins: {
+                legend: { position: "bottom", labels: { boxWidth: 12, padding: 14 } }
+            }
+        }
+    });
+});
+</script>
+{% endblock %}
