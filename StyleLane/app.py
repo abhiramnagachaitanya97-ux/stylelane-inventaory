@@ -7,6 +7,7 @@ from config import Config
 from database.db_manager import create_database_backend, seed_initial_data
 from routes import register_blueprints
 from services.auth_service import get_current_user
+from services.formatting import format_inr
 from services.s3_service import S3Service
 from services.sns_service import SNSService
 
@@ -31,6 +32,10 @@ def create_app(config_class=Config) -> Flask:
     app.extensions["s3"] = s3_service
 
     register_blueprints(app)
+
+    @app.template_filter("inr")
+    def inr_filter(value, decimals: int = 2) -> str:
+        return format_inr(value, decimals=decimals)
 
     @app.context_processor
     def inject_global_context():
@@ -57,7 +62,11 @@ def create_app(config_class=Config) -> Flask:
     return app
 
 
-app = create_app()
+app = (
+    None
+    if os.environ.get("STYLELANE_SKIP_DEFAULT_APP", "false").lower() == "true"
+    else create_app()
+)
 
 if __name__ == "__main__":
     port = int(os.environ.get("PORT", 5000))

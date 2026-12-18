@@ -3,6 +3,8 @@
 import os
 import pytest
 
+os.environ.setdefault("STYLELANE_SKIP_DEFAULT_APP", "true")
+
 from app import create_app
 from config import TestConfig
 

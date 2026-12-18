@@ -1,5 +1,10 @@
-"""Tests for product catalog CRUD, search, inventory updates, and movements."""
+"""Tests for product catalog CRUD, search, inventory updates, INR formatting, and images."""
 
+from io import BytesIO
+from unittest.mock import MagicMock
+
+from services.formatting import format_inr
+from services.image_service import PLACEHOLDER_IMAGE_URL, resolve_product_image
 from tests.conftest import login_as
 
 
@@ -86,3 +91,69 @@ def test_inventory_adjustment_logs_movement_and_triggers_low_stock_alert(client,
 
     after_notes = len(db.list_notifications())
     assert after_notes == before_notes + 1
+
+
+def test_inr_indian_number_formatting_and_no_usd_in_pages(client, db):
+    assert format_inr(125000) == "₹1,25,000.00"
+    assert format_inr(1234567.5) == "₹12,34,567.50"
+    assert format_inr(249) == "₹249.00"
+    assert format_inr(125000, decimals=0) == "₹1,25,000"
+    assert format_inr(-10500.25) == "-₹10,500.25"
+
+    login_as(client, "admin", "Admin@123")
+    for url in ("/dashboard", "/products/", "/inventory/", "/stores/", "/products/PRD-1001"):
+        res = client.get(url)
+        assert res.status_code == 200
+        html = res.data.decode("utf-8")
+        assert "₹" in html
+        assert "$" not in html
+
+
+def test_auto_product_image_matching_and_placeholder():
+    assert resolve_product_image("Tailored Wool Trench Coat", "Outerwear") == "/static/images/catalog/trench-coat.svg"
+    assert resolve_product_image("Custom Accessory Piece", "Accessories") == "/static/images/catalog/leather-tote.svg"
+    assert resolve_product_image("Unclassified Item", "CustomCategory") == PLACEHOLDER_IMAGE_URL
+    assert resolve_product_image("Coat", "Outerwear", "https://bucket.s3.amazonaws.com/coat.jpg") == "https://bucket.s3.amazonaws.com/coat.jpg"
+
+
+def test_product_detail_and_admin_only_image_upload(app, client, db):
+    # Store manager can view product details, but cannot upload custom images
+    login_as(client, "manager", "Manager@123")
+    detail_res = client.get("/products/PRD-1001")
+    assert detail_res.status_code == 200
+    assert b"Tailored Wool Trench Coat" in detail_res.data
+    assert b"/static/images/catalog/trench-coat.svg" in detail_res.data
+
+    mgr_upload = client.post(
+        "/products/PRD-1001/upload-image",
+        data={"image": (BytesIO(b"fake-png"), "coat.png")},
+        content_type="multipart/form-data",
+    )
+    assert mgr_upload.status_code == 403
+
+    # Admin can upload image (mocked S3 enabled) and it displays in listing + detail
+    client.post("/logout")
+    login_as(client, "admin", "Admin@123")
+
+    s3_service = app.extensions["s3"]
+    s3_service.enabled = True
+    s3_service.bucket_name = "stylelane-test-bucket"
+    s3_service.region = "ap-south-1"
+    s3_service._client = MagicMock()
+
+    admin_upload = client.post(
+        "/products/PRD-1001/upload-image",
+        data={"image": (BytesIO(b"fake-png"), "trench.png")},
+        content_type="multipart/form-data",
+        follow_redirects=True,
+    )
+    assert admin_upload.status_code == 200
+    s3_service._client.upload_fileobj.assert_called_once()
+
+    updated_prod = db.get_product("PRD-1001")
+    assert updated_prod["image_url"].startswith("https://stylelane-test-bucket.s3.ap-south-1.amazonaws.com/products/")
+
+    listing_res = client.get("/products/")
+    assert updated_prod["image_url"].encode("utf-8") in listing_res.data
+    detail_after = client.get("/products/PRD-1001")
+    assert updated_prod["image_url"].encode("utf-8") in detail_after.data

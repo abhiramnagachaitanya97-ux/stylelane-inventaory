@@ -4,6 +4,7 @@ from collections import defaultdict
 from typing import Optional
 
 from models.entities import generate_id, utc_now_iso
+from services.image_service import get_image_source_meta
 
 
 def classify_stock_status(quantity: int, min_stock_level: int) -> str:
@@ -116,13 +117,87 @@ def get_enriched_products(db, search: str = "", category: str = "") -> list[dict
     for p in products:
         total_qty = qty_by_product[p["product_id"]]
         min_lvl = int(p.get("min_stock_level", 10))
+        img_meta = get_image_source_meta(
+            name=p.get("name", ""),
+            category=p.get("category", ""),
+            image_url=p.get("image_url", ""),
+        )
         item = dict(p)
         item["total_quantity"] = total_qty
         item["stock_value"] = round(total_qty * float(p.get("price", 0)), 2)
         item["stock_status"] = classify_stock_status(total_qty, min_lvl)
         item["store_breakdown"] = breakdown_by_product[p["product_id"]]
+        item["display_image_url"] = img_meta["url"]
+        item["image_source"] = img_meta["source"]
+        item["image_source_label"] = img_meta["label"]
         enriched.append(item)
     return enriched
+
+
+def get_product_detail(db, product_id: str) -> Optional[dict]:
+    """Return a single enriched product with full store inventory and recent movements."""
+    product = db.get_product(product_id)
+    if not product:
+        return None
+
+    stores = db.list_stores()
+    store_map = {s["store_id"]: s for s in stores}
+    inv_by_store = {
+        row["store_id"]: row for row in db.list_inventory(product_id=product_id)
+    }
+
+    min_lvl = int(product.get("min_stock_level", 10))
+    price = float(product.get("price", 0))
+    store_rows = []
+    total_qty = 0
+    for store in stores:
+        inv = inv_by_store.get(store["store_id"])
+        qty = int(inv["quantity"]) if inv else 0
+        total_qty += qty
+        store_rows.append(
+            {
+                "store_id": store["store_id"],
+                "store_name": store["name"],
+                "store_code": store["code"],
+                "location": store["location"],
+                "quantity": qty,
+                "stock_value": round(qty * price, 2),
+                "stock_status": classify_stock_status(qty, min_lvl),
+                "updated_at": inv["updated_at"] if inv else product["created_at"],
+            }
+        )
+
+    raw_movements = db.list_stock_movements(limit=25, product_id=product_id)
+    movements = []
+    for m in raw_movements:
+        st = store_map.get(m["store_id"], {})
+        tgt = store_map.get(m.get("target_store_id"), {}) if m.get("target_store_id") else {}
+        movements.append(
+            {
+                **m,
+                "store_name": st.get("name", m["store_id"]),
+                "store_code": st.get("code", ""),
+                "target_store_code": tgt.get("code", ""),
+            }
+        )
+
+    img_meta = get_image_source_meta(
+        name=product.get("name", ""),
+        category=product.get("category", ""),
+        image_url=product.get("image_url", ""),
+    )
+
+    return {
+        **product,
+        "total_quantity": total_qty,
+        "stock_value": round(total_qty * price, 2),
+        "stock_status": classify_stock_status(total_qty, min_lvl),
+        "display_image_url": img_meta["url"],
+        "image_source": img_meta["source"],
+        "image_source_label": img_meta["label"],
+        "store_rows": store_rows,
+        "movements": movements,
+    }
 
 
 def get_enriched_inventory(

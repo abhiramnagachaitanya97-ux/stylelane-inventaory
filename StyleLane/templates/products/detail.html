@@ -1,0 +1,258 @@
+{% extends "base.html" %}
+{% block title %}{{ product.name }}{% endblock %}
+{% block page_title %}Product Details{% endblock %}
+{% block page_subtitle %}SKU {{ product.sku }} · {{ product.category }}{% endblock %}
+
+{% block content %}
+<div class="mb-3 d-flex flex-wrap justify-content-between align-items-center gap-2">
+    <a href="{{ url_for('products.index') }}" class="btn btn-sm btn-outline-secondary">
+        <i class="bi bi-arrow-left me-1"></i> Back to Product Catalog
+    </a>
+    <div class="d-flex gap-2">
+        <button type="button" class="btn btn-sm btn-outline-primary"
+                data-bs-toggle="modal" data-bs-target="#editProductModal"
+                data-id="{{ product.product_id }}"
+                data-name="{{ product.name }}"
+                data-sku="{{ product.sku }}"
+                data-category="{{ product.category }}"
+                data-price="{{ product.price }}"
+                data-min-stock="{{ product.min_stock_level }}"
+                data-description="{{ product.description }}">
+            <i class="bi bi-pencil me-1"></i> Edit Product
+        </button>
+    </div>
+</div>
+
+<div class="row g-4 mb-4">
+    <!-- Product Image & Admin Upload Card -->
+    <div class="col-lg-4">
+        <div class="sl-card p-3 p-md-4 h-100">
+            <div class="position-relative bg-light rounded-4 overflow-hidden border mb-3 d-flex align-items-center justify-content-center" style="min-height: 280px;">
+                <img src="{{ product.display_image_url }}"
+                     alt="{{ product.name }}"
+                     onerror="this.onerror=null;this.src='/static/images/placeholder-product.svg';"
+                     class="img-fluid"
+                     style="max-height: 300px; object-fit: contain;">
+                <span class="position-absolute top-0 end-0 m-2 sl-badge
+                    {% if product.image_source == 's3' %}sl-badge-success
+                    {% elif product.image_source == 'uploaded' %}sl-badge-info
+                    {% else %}sl-badge-navy{% endif %}">
+                    <i class="bi {% if product.image_source == 's3' %}bi-cloud-check{% elif product.image_source == 'uploaded' %}bi-image{% else %}bi-stars{% endif %}"></i>
+                    {{ product.image_source_label }}
+                </span>
+            </div>
+
+            {% if current_user and current_user.role == 'admin' %}
+            <form action="{{ url_for('products.upload_image', product_id=product.product_id) }}"
+                  method="POST" enctype="multipart/form-data" class="border-top pt-3">
+                <label class="form-label small fw-semibold mb-1">
+                    <i class="bi bi-cloud-upload me-1"></i>
+                    Upload Product Image (Admin Only)
+                </label>
+                <div class="input-group input-group-sm mb-2">
+                    <input type="file" name="image" accept="image/*" class="form-control" required>
+                    <button type="submit" class="btn btn-primary">Upload</button>
+                </div>
+                <small class="text-muted d-block">
+                    {% if s3_enabled %}
+                    Saves directly to Amazon S3 bucket.
+                    {% else %}
+                    Saves locally (enable <code>S3_ENABLED=true</code> for Amazon S3 storage).
+                    {% endif %}
+                </small>
+            </form>
+            {% endif %}
+        </div>
+    </div>
+
+    <!-- Product Metadata & KPIs -->
+    <div class="col-lg-8">
+        <div class="sl-card p-3 p-md-4 h-100">
+            <div class="d-flex flex-wrap justify-content-between align-items-start gap-2 mb-3">
+                <div>
+                    <div class="d-flex align-items-center gap-2 mb-1">
+                        <span class="sl-badge sl-badge-navy">{{ product.category }}</span>
+                        <code>{{ product.product_id }}</code>
+                    </div>
+                    <h2 class="fw-bold mb-1">{{ product.name }}</h2>
+                    <div class="text-muted small">SKU: <strong>{{ product.sku }}</strong></div>
+                </div>
+                {% if product.stock_status == 'out_of_stock' %}
+                <span class="sl-badge sl-badge-danger fs-6">Out of Stock</span>
+                {% elif product.stock_status == 'low_stock' %}
+                <span class="sl-badge sl-badge-warning fs-6">Low Stock</span>
+                {% else %}
+                <span class="sl-badge sl-badge-success fs-6">In Stock</span>
+                {% endif %}
+            </div>
+
+            <p class="text-muted mb-4">{{ product.description or 'No description provided for this product.' }}</p>
+
+            <div class="row g-3 mb-4">
+                <div class="col-6 col-md-3">
+                    <div class="p-3 bg-light rounded-3 border">
+                        <div class="small text-muted fw-semibold">Unit Price</div>
+                        <div class="fs-5 fw-bold text-dark">{{ product.price|inr }}</div>
+                    </div>
+                </div>
+                <div class="col-6 col-md-3">
+                    <div class="p-3 bg-light rounded-3 border">
+                        <div class="small text-muted fw-semibold">Available Stock</div>
+                        <div class="fs-5 fw-bold text-primary">{{ product.total_quantity }} units</div>
+                    </div>
+                </div>
+                <div class="col-6 col-md-3">
+                    <div class="p-3 bg-light rounded-3 border">
+                        <div class="small text-muted fw-semibold">Min Stock Level</div>
+                        <div class="fs-5 fw-bold text-dark">{{ product.min_stock_level }} units</div>
+                    </div>
+                </div>
+                <div class="col-6 col-md-3">
+                    <div class="p-3 bg-light rounded-3 border">
+                        <div class="small text-muted fw-semibold">Total Stock Value</div>
+                        <div class="fs-5 fw-bold text-success">{{ product.stock_value|inr }}</div>
+                    </div>
+                </div>
+            </div>
+
+            <h6 class="fw-bold mb-2">Store-Wise Availability</h6>
+            <div class="table-responsive">
+                <table class="table sl-table">
+                    <thead>
+                        <tr>
+                            <th>Store</th>
+                            <th>Location</th>
+                            <th>Quantity</th>
+                            <th>Stock Value</th>
+                            <th>Status</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        {% for row in product.store_rows %}
+                        <tr>
+                            <td>
+                                <span class="sl-badge sl-badge-navy">{{ row.store_code }}</span>
+                                <span class="fw-semibold ms-1">{{ row.store_name }}</span>
+                            </td>
+                            <td class="text-muted small">{{ row.location }}</td>
+                            <td class="fw-bold">{{ row.quantity }}</td>
+                            <td>{{ row.stock_value|inr }}</td>
+                            <td>
+                                {% if row.stock_status == 'out_of_stock' %}
+                                <span class="sl-badge sl-badge-danger">Out of Stock</span>
+                                {% elif row.stock_status == 'low_stock' %}
+                                <span class="sl-badge sl-badge-warning">Low Stock</span>
+                                {% else %}
+                                <span class="sl-badge sl-badge-success">In Stock</span>
+                                {% endif %}
+                            </td>
+                        </tr>
+                        {% endfor %}
+                    </tbody>
+                </table>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- Recent Movements for This Product -->
+<div class="sl-card overflow-hidden">
+    <div class="p-3 p-md-4 border-bottom">
+        <h5 class="fw-bold mb-0">Stock Movements for {{ product.name }}</h5>
+    </div>
+    <div class="table-responsive">
+        <table class="table sl-table">
+            <thead>
+                <tr>
+                    <th>Timestamp</th>
+                    <th>Store</th>
+                    <th>Type</th>
+                    <th>Change</th>
+                    <th>Before → After</th>
+                    <th>Reason</th>
+                    <th>By</th>
+                </tr>
+            </thead>
+            <tbody>
+                {% for m in product.movements %}
+                <tr>
+                    <td><small class="text-muted">{{ m.created_at[:19].replace('T', ' ') }}</small></td>
+                    <td><span class="sl-badge sl-badge-navy">{{ m.store_code or m.store_name }}</span></td>
+                    <td class="text-capitalize">{{ m.movement_type.replace('_', ' ') }}</td>
+                    <td>
+                        {% if m.quantity_change > 0 %}
+                        <span class="text-success fw-bold">+{{ m.quantity_change }}</span>
+                        {% elif m.quantity_change < 0 %}
+                        <span class="text-danger fw-bold">{{ m.quantity_change }}</span>
+                        {% else %}
+                        <span class="text-muted">0</span>
+                        {% endif %}
+                    </td>
+                    <td>{{ m.previous_quantity }} → <strong>{{ m.new_quantity }}</strong></td>
+                    <td><small>{{ m.reason }}</small></td>
+                    <td><small class="text-muted">{{ m.performed_by }}</small></td>
+                </tr>
+                {% else %}
+                <tr>
+                    <td colspan="7" class="text-center text-muted py-4">No stock movements recorded for this product yet.</td>
+                </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+</div>
+
+<!-- Edit Product Modal -->
+<div class="modal fade" id="editProductModal" tabindex="-1" aria-hidden="true">
+    <div class="modal-dialog modal-lg">
+        <form id="editProductForm" method="POST" enctype="multipart/form-data" class="modal-content needs-validation" novalidate>
+            <div class="modal-header">
+                <h5 class="modal-title fw-bold">Edit Product</h5>
+                <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+            </div>
+            <div class="modal-body">
+                <div class="row g-3">
+                    <div class="col-md-7">
+                        <label class="form-label small fw-semibold">Product Name *</label>
+                        <input type="text" id="editProdName" name="name" class="form-control" required>
+                    </div>
+                    <div class="col-md-5">
+                        <label class="form-label small fw-semibold">SKU *</label>
+                        <input type="text" id="editProdSku" name="sku" class="form-control" required>
+                    </div>
+                    <div class="col-md-4">
+                        <label class="form-label small fw-semibold">Category *</label>
+                        <select id="editProdCategory" name="category" class="form-select" required>
+                            {% for cat in categories %}
+                            <option value="{{ cat }}">{{ cat }}</option>
+                            {% endfor %}
+                        </select>
+                    </div>
+                    <div class="col-md-4">
+                        <label class="form-label small fw-semibold">Price (₹) *</label>
+                        <input type="number" step="0.01" min="0" id="editProdPrice" name="price" class="form-control" required>
+                    </div>
+                    <div class="col-md-4">
+                        <label class="form-label small fw-semibold">Minimum Stock Level *</label>
+                        <input type="number" min="0" id="editProdMinStock" name="min_stock_level" class="form-control" required>
+                    </div>
+                    {% if current_user and current_user.role == 'admin' %}
+                    <div class="col-12">
+                        <label class="form-label small fw-semibold">Replace Image (Admin Only — S3 / Local)</label>
+                        <input type="file" name="image" accept="image/*" class="form-control">
+                    </div>
+                    {% endif %}
+                    <div class="col-12">
+                        <label class="form-label small fw-semibold">Description</label>
+                        <textarea id="editProdDesc" name="description" rows="2" class="form-control"></textarea>
+                    </div>
+                </div>
+            </div>
+            <div class="modal-footer">
+                <button type="button" class="btn btn-light" data-bs-dismiss="modal">Cancel</button>
+                <button type="submit" class="btn btn-primary">Update Product</button>
+            </div>
+        </form>
+    </div>
+</div>
+{% endblock %}

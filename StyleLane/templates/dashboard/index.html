@@ -27,7 +27,7 @@
                 <div>
                     <div class="sl-kpi-label mb-1">Total Inventory</div>
                     <div class="sl-kpi-value">{{ summary.total_inventory }}</div>
-                    <small class="text-success fw-medium">${{ "%.2f"|format(summary.total_value) }} retail value</small>
+                    <small class="text-success fw-medium">{{ summary.total_value|inr }} retail value</small>
                 </div>
                 <div class="sl-kpi-icon bg-info bg-opacity-10 text-info">
                     <i class="bi bi-boxes"></i>
@@ -157,8 +157,8 @@
                         {% for item in summary.urgent_items %}
                         <tr>
                             <td>
-                                <div class="fw-semibold">{{ item.name }}</div>
-                                <small class="text-muted">{{ item.sku }}</small>
+                                <a href="{{ url_for('products.detail', product_id=item.product_id) }}" class="fw-semibold text-dark text-decoration-none">{{ item.name }}</a>
+                                <small class="text-muted d-block">{{ item.sku }}</small>
                             </td>
                             <td class="fw-bold">{{ item.total_quantity }}</td>
                             <td class="text-muted">{{ item.min_stock_level }}</td>

@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 240 240" width="240" height="240">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#f1f5f9"/>
+      <stop offset="100%" stop-color="#e2e8f0"/>
+    </linearGradient>
+  </defs>
+  <rect width="240" height="240" rx="24" fill="url(#bg)"/>
+  <circle cx="120" cy="84" r="14" fill="none" stroke="#64748b" stroke-width="5"/>
+  <path d="M120 98 L120 112 M120 112 L62 150 Q54 155 60 163 L180 163 Q186 155 178 150 Z" fill="none" stroke="#475569" stroke-width="6" stroke-linejoin="round"/>
+  <text x="120" y="196" text-anchor="middle" font-family="Inter, Arial, sans-serif" font-size="14" font-weight="600" fill="#64748b">No Image Available</text>
+</svg>

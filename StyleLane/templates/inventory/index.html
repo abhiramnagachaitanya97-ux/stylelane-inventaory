@@ -87,7 +87,7 @@
                     <td>{{ row.category }}</td>
                     <td class="fw-bold fs-6">{{ row.quantity }}</td>
                     <td class="text-muted">{{ row.min_stock_level }}</td>
-                    <td>${{ "%.2f"|format(row.stock_value) }}</td>
+                    <td>{{ row.stock_value|inr }}</td>
                     <td>
                         {% if row.stock_status == 'out_of_stock' %}
                         <span class="sl-badge sl-badge-danger">Out of Stock</span>

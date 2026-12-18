@@ -1,10 +1,10 @@
 """Product management routes (catalog, search, add, edit, delete)."""
 
-from flask import Blueprint, current_app, flash, redirect, render_template, request, session, url_for
+from flask import Blueprint, abort, current_app, flash, redirect, render_template, request, session, url_for
 
 from models.entities import VALID_CATEGORIES, generate_id, utc_now_iso
 from services.auth_service import login_required, roles_required
-from services.inventory_service import adjust_stock, get_enriched_products
+from services.inventory_service import adjust_stock, get_enriched_products, get_product_detail
 
 products_bp = Blueprint("products", __name__, url_prefix="/products")
 
@@ -64,6 +64,9 @@ def create():
     image_url = ""
     image_file = request.files.get("image")
     if image_file and image_file.filename:
+        if session.get("role") != "admin":
+            flash("Only administrators can upload custom product images.", "danger")
+            return redirect(url_for("products.index")), 403
         try:
             image_url = s3_service.upload_product_image(image_file)
         except ValueError as exc:
@@ -154,6 +157,9 @@ def edit(product_id: str):
 
     image_file = request.files.get("image")
     if image_file and image_file.filename:
+        if session.get("role") != "admin":
+            flash("Only administrators can upload custom product images.", "danger")
+            return redirect(url_for("products.index")), 403
         try:
             updates["image_url"] = s3_service.upload_product_image(image_file)
         except ValueError as exc:
@@ -163,6 +169,47 @@ def edit(product_id: str):
     db.update_product(product_id, updates)
     flash(f"Product '{name}' updated successfully.", "success")
     return redirect(url_for("products.index"))
+
+
+@products_bp.route("/<product_id>")
+@login_required
+def detail(product_id: str):
+    db = current_app.extensions["db"]
+    product = get_product_detail(db, product_id)
+    if not product:
+        abort(404)
+    return render_template(
+        "products/detail.html",
+        product=product,
+        categories=VALID_CATEGORIES,
+    )
+
+
+@products_bp.route("/<product_id>/upload-image", methods=["POST"])
+@roles_required("admin")
+def upload_image(product_id: str):
+    db = current_app.extensions["db"]
+    s3_service = current_app.extensions["s3"]
+
+    product = db.get_product(product_id)
+    if not product:
+        flash("Product not found.", "danger")
+        return redirect(url_for("products.index"))
+
+    image_file = request.files.get("image")
+    if not image_file or not image_file.filename:
+        flash("Please choose an image file to upload.", "warning")
+        return redirect(url_for("products.detail", product_id=product_id))
+
+    try:
+        image_url = s3_service.upload_product_image(image_file)
+    except ValueError as exc:
+        flash(str(exc), "danger")
+        return redirect(url_for("products.detail", product_id=product_id))
+
+    db.update_product(product_id, {"image_url": image_url})
+    flash("Product image uploaded successfully.", "success")
+    return redirect(url_for("products.detail", product_id=product_id))
 
 
 @products_bp.route("/<product_id>/delete", methods=["POST"])
